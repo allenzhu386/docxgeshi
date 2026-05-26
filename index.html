@@ -1,0 +1,1697 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>docx格式工具</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg: #0f1c24;
+            --bg-mid: #152a35;
+            --teal: #3dd6c3;
+            --teal-dim: rgba(61, 214, 195, 0.35);
+            --teal-glow: rgba(61, 214, 195, 0.15);
+            --white: #ffffff;
+            --text-muted: rgba(255, 255, 255, 0.55);
+            --link: #5eb8ff;
+            --error: #ff6b6b;
+            --success: #3dd6c3;
+        }
+
+        body {
+            font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+            background: var(--bg);
+            min-height: 100vh;
+            color: var(--white);
+            overflow-x: hidden;
+        }
+
+        /* 背景同心圆装饰 */
+        .bg-deco {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            overflow: hidden;
+        }
+
+        .bg-deco::before,
+        .bg-deco::after {
+            content: "";
+            position: absolute;
+            left: 50%;
+            top: 42%;
+            transform: translate(-50%, -50%);
+            border-radius: 50%;
+            border: 1px solid rgba(61, 214, 195, 0.06);
+        }
+
+        .bg-deco::before {
+            width: 520px;
+            height: 520px;
+        }
+
+        .bg-deco::after {
+            width: 720px;
+            height: 720px;
+            border-color: rgba(61, 214, 195, 0.04);
+        }
+
+        .page {
+            position: relative;
+            z-index: 1;
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 48px 24px 80px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* 页头 */
+        .site-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 48px;
+            text-align: left;
+            width: 100%;
+            justify-content: center;
+        }
+
+        .site-header svg {
+            flex-shrink: 0;
+            filter: drop-shadow(0 0 12px var(--teal-glow));
+        }
+
+        .site-header h1 {
+            font-size: 1.35rem;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            line-height: 1.3;
+        }
+
+        /* 上传区外圈动画 */
+        .upload-wrap {
+            position: relative;
+            width: 320px;
+            height: 320px;
+            margin-bottom: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .ring-spin {
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            border: 2px dashed var(--teal);
+            opacity: 0.85;
+            animation: spin 24s linear infinite;
+        }
+
+        .ring-spin.ring-2 {
+            inset: -18px;
+            border-color: var(--teal-dim);
+            animation-duration: 36s;
+            animation-direction: reverse;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* 白色圆心拖放区 */
+        .drop-circle {
+            position: relative;
+            z-index: 2;
+            width: 260px;
+            height: 260px;
+            border-radius: 50%;
+            background: var(--white);
+            color: #1a1a2e;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 28px 24px;
+            text-align: center;
+            cursor: pointer;
+            box-shadow:
+                0 0 0 1px rgba(255, 255, 255, 0.08),
+                0 24px 64px rgba(0, 0, 0, 0.45),
+                0 0 80px var(--teal-glow);
+            transition: transform 0.25s ease, box-shadow 0.25s ease;
+        }
+
+        .drop-circle:hover,
+        .drop-circle.dragover {
+            transform: scale(1.03);
+            box-shadow:
+                0 0 0 1px rgba(61, 214, 195, 0.3),
+                0 28px 72px rgba(0, 0, 0, 0.5),
+                0 0 100px rgba(61, 214, 195, 0.25);
+        }
+
+        .folder-icon {
+            width: 56px;
+            height: 48px;
+            margin-bottom: 14px;
+        }
+
+        .drop-en {
+            font-size: 0.72rem;
+            color: #5c6370;
+            line-height: 1.45;
+            margin-bottom: 6px;
+            max-width: 200px;
+        }
+
+        .drop-zh {
+            font-size: 0.88rem;
+            font-weight: 700;
+            color: #1a1a2e;
+            line-height: 1.5;
+            margin-bottom: 10px;
+            max-width: 210px;
+        }
+
+        .browse-link {
+            font-size: 0.8rem;
+            color: var(--link);
+            text-decoration: none;
+            border: none;
+            background: none;
+            cursor: pointer;
+            padding: 0;
+            font-family: inherit;
+        }
+
+        .browse-link:hover {
+            text-decoration: underline;
+            color: #8ecfff;
+        }
+
+        #fileName {
+            margin-top: 10px;
+            font-size: 0.72rem;
+            color: #2e7d32;
+            font-weight: 600;
+            word-break: break-all;
+            max-width: 200px;
+            line-height: 1.35;
+        }
+
+        /* 可折叠格式面板 */
+        .format-panel {
+            width: 100%;
+            max-width: 560px;
+            margin-bottom: 28px;
+            background: rgba(8, 28, 36, 0.75);
+            border: 1px solid rgba(61, 214, 195, 0.35);
+            border-radius: 16px;
+            box-shadow: 0 0 24px rgba(61, 214, 195, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            overflow: hidden;
+        }
+
+        .panel-toggle {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 14px 18px;
+            background: transparent;
+            border: none;
+            color: var(--white);
+            cursor: pointer;
+            font-family: inherit;
+            text-align: left;
+        }
+
+        .panel-toggle:hover {
+            background: rgba(61, 214, 195, 0.06);
+        }
+
+        .panel-toggle-title {
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--teal);
+            flex-shrink: 0;
+        }
+
+        .panel-toggle-summary {
+            flex: 1;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .panel-chevron {
+            flex-shrink: 0;
+            width: 18px;
+            height: 18px;
+            color: var(--teal);
+            transition: transform 0.25s ease;
+        }
+
+        .format-panel.expanded .panel-chevron {
+            transform: rotate(180deg);
+        }
+
+        .panel-body {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.35s ease;
+            padding: 0 14px;
+        }
+
+        .format-panel.expanded .panel-body {
+            max-height: 2400px;
+            padding: 4px 14px 16px;
+        }
+
+        .format-section {
+            margin-bottom: 8px;
+            border: 1px solid rgba(61, 214, 195, 0.15);
+            border-radius: 12px;
+            overflow: hidden;
+            background: rgba(0, 12, 18, 0.4);
+        }
+
+        .format-section summary {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            font-size: 0.8rem;
+            color: var(--teal);
+            font-weight: 600;
+            cursor: pointer;
+            list-style: none;
+            user-select: none;
+        }
+
+        .format-section summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .format-section summary::after {
+            content: "+";
+            font-size: 1rem;
+            color: var(--text-muted);
+            font-weight: 400;
+            transition: transform 0.2s;
+        }
+
+        .format-section[open] summary::after {
+            content: "−";
+        }
+
+        .section-inner {
+            padding: 0 12px 12px;
+        }
+
+        .field-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 10px;
+            padding: 8px 14px;
+            background: rgba(0, 20, 28, 0.5);
+            border: 1px solid rgba(61, 214, 195, 0.25);
+            border-radius: 999px;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .field-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .field-row label {
+            flex-shrink: 0;
+            white-space: nowrap;
+        }
+
+        .field-row select,
+        .field-row input[type="number"] {
+            flex: 1;
+            min-width: 0;
+            max-width: 200px;
+            padding: 8px 32px 8px 14px;
+            background: linear-gradient(180deg, rgba(60, 80, 90, 0.9) 0%, rgba(25, 40, 48, 0.95) 45%, rgba(15, 28, 35, 1) 100%);
+            color: var(--white);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 10px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            outline: none;
+            appearance: none;
+            background-image:
+                linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, transparent 38%),
+                linear-gradient(180deg, rgba(60, 80, 90, 0.9) 0%, rgba(15, 28, 35, 1) 100%);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 2px 8px rgba(0, 0, 0, 0.3);
+        }
+
+        .field-row select {
+            background-repeat: no-repeat;
+            background-position: right 10px center;
+            background-size: 10px;
+            background-image:
+                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='12' viewBox='0 0 10 12'%3E%3Cpath fill='%23fff' d='M5 0L10 6H0zM5 12L0 6h10z'/%3E%3C/svg%3E"),
+                linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, transparent 40%),
+                linear-gradient(180deg, rgba(55, 75, 85, 0.95) 0%, rgba(12, 26, 34, 1) 100%);
+        }
+
+        .field-row select:focus,
+        .field-row input:focus {
+            border-color: var(--teal);
+            box-shadow: 0 0 0 2px var(--teal-glow), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+        }
+
+        .align-group {
+            display: flex;
+            gap: 4px;
+            flex: 1;
+            justify-content: flex-end;
+            max-width: 220px;
+        }
+
+        .align-btn {
+            flex: 1;
+            padding: 6px 4px;
+            min-width: 36px;
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(61, 214, 195, 0.2);
+            border-radius: 8px;
+            color: var(--text-muted);
+            font-size: 0.72rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: inherit;
+        }
+
+        .align-btn:hover {
+            border-color: var(--teal-dim);
+            color: var(--white);
+        }
+
+        .align-btn.active {
+            background: linear-gradient(180deg, rgba(61, 214, 195, 0.35) 0%, rgba(45, 184, 168, 0.25) 100%);
+            border-color: var(--teal);
+            color: var(--white);
+            box-shadow: 0 0 12px var(--teal-glow);
+        }
+
+        .check-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 8px;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            cursor: pointer;
+        }
+
+        .check-row input {
+            accent-color: var(--teal);
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+
+        /* 主按钮 */
+        .btn-primary {
+            width: 100%;
+            max-width: 360px;
+            padding: 16px 32px;
+            background: linear-gradient(135deg, #3dd6c3 0%, #2db8a8 100%);
+            color: var(--white);
+            border: none;
+            border-radius: 999px;
+            font-size: 1.05rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s, filter 0.2s;
+            box-shadow: 0 8px 32px rgba(61, 214, 195, 0.35);
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 40px rgba(61, 214, 195, 0.45);
+            filter: brightness(1.08);
+        }
+
+        .btn-primary:active:not(:disabled) {
+            transform: translateY(0);
+        }
+
+        .btn-primary:disabled {
+            background: linear-gradient(135deg, #3a4a52 0%, #2a3840 100%);
+            box-shadow: none;
+            cursor: not-allowed;
+            color: rgba(255, 255, 255, 0.35);
+        }
+
+        .btn-text {
+            margin-top: 14px;
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 0.8rem;
+            cursor: pointer;
+            font-family: inherit;
+            transition: color 0.2s;
+        }
+
+        .btn-text:hover {
+            color: var(--teal);
+        }
+
+        /* 状态栏 */
+        #status {
+            margin-top: 28px;
+            display: none;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.9rem;
+            color: var(--white);
+            text-align: center;
+            max-width: 400px;
+        }
+
+        #status.show {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        #status span:last-child {
+            word-break: break-word;
+            line-height: 1.5;
+        }
+
+        #status .status-icon {
+            flex-shrink: 0;
+            width: 22px;
+            height: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #status.error .status-icon {
+            color: var(--error);
+        }
+
+        #status.success .status-icon {
+            color: var(--success);
+        }
+
+        #status.info .status-icon {
+            color: var(--teal);
+        }
+
+        .tagline {
+            margin-top: auto;
+            padding-top: 48px;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            letter-spacing: 0.06em;
+        }
+
+        .rules-hint {
+            margin-top: 20px;
+            font-size: 0.72rem;
+            color: rgba(255, 255, 255, 0.28);
+            line-height: 1.7;
+            text-align: center;
+            max-width: 380px;
+        }
+
+        @media (max-width: 400px) {
+            .upload-wrap {
+                width: 280px;
+                height: 280px;
+            }
+            .drop-circle {
+                width: 228px;
+                height: 228px;
+                padding: 20px 16px;
+            }
+            .site-header h1 {
+                font-size: 1.1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="bg-deco"></div>
+
+    <div class="page">
+        <header class="site-header">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <rect x="6" y="4" width="20" height="24" rx="2" stroke="#3dd6c3" stroke-width="1.5" fill="rgba(61,214,195,0.12)"/>
+                <path d="M10 10h12M10 14h12M10 18h8" stroke="#3dd6c3" stroke-width="1.2" stroke-linecap="round"/>
+            </svg>
+            <h1>docx格式工具</h1>
+        </header>
+
+        <div class="upload-wrap">
+            <div class="ring-spin ring-2" aria-hidden="true"></div>
+            <div class="ring-spin" aria-hidden="true"></div>
+            <div class="drop-circle" id="dropZone">
+                <svg class="folder-icon" viewBox="0 0 64 56" fill="none" aria-hidden="true">
+                    <path d="M4 14C4 10.686 6.686 8 10 8H24L30 14H54C57.314 14 60 16.686 60 20V46C60 49.314 57.314 52 54 52H10C6.686 52 4 49.314 4 46V14Z" fill="#7EC8E8"/>
+                    <path d="M4 20H60V46C60 49.314 57.314 52 54 52H10C6.686 52 4 49.314 4 46V20Z" fill="#5BA3D0"/>
+                    <rect x="38" y="2" width="18" height="10" rx="2" fill="#F5C842"/>
+                </svg>
+                <p class="drop-en">Drag and drop your DOCX file to format instantly.</p>
+                <p class="drop-zh">将你的 DOCX 文件拖放至此<br>即可一键快速格式化</p>
+                <button type="button" class="browse-link" id="browseLink">或者 浏览文件以上传</button>
+                <input type="file" id="fileInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+                <div id="fileName"></div>
+            </div>
+        </div>
+
+        <div class="format-panel" id="formatPanel">
+            <button type="button" class="panel-toggle" id="panelToggle" aria-expanded="false">
+                <span class="panel-toggle-title">格式设置</span>
+                <span class="panel-toggle-summary">国标论文 · 宋体小四 · 点击展开</span>
+                <svg class="panel-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </button>
+            <div class="panel-body" id="panelBody">
+            <details class="format-section">
+                <summary>正文</summary>
+                <div class="section-inner">
+                <div class="field-row">
+                    <label for="bodyFont">中文字体</label>
+                    <select id="bodyFont">
+                        <option value="宋体" selected>宋体</option>
+                        <option value="仿宋">仿宋</option>
+                        <option value="楷体">楷体</option>
+                        <option value="微软雅黑">微软雅黑</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <label for="bodyWestFont">英文/数字</label>
+                    <select id="bodyWestFont">
+                        <option value="Times New Roman" selected>Times New Roman</option>
+                        <option value="Arial">Arial</option>
+                        <option value="Calibri">Calibri</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <label for="bodySize">字号</label>
+                    <select id="bodySize">
+                        <option value="10.5">五号</option>
+                        <option value="12" selected>小四 (12磅)</option>
+                        <option value="14">四号</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <label for="bodyLineSpacing">行距</label>
+                    <select id="bodyLineSpacing">
+                        <option value="1.5" selected>1.5 倍行距</option>
+                        <option value="18pt">固定 18 磅</option>
+                        <option value="1">单倍</option>
+                        <option value="2">2 倍</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <span>对齐</span>
+                    <div class="align-group" id="bodyAlignGroup" data-target="bodyAlign">
+                        <button type="button" class="align-btn active" data-value="left">左</button>
+                        <button type="button" class="align-btn" data-value="center">中</button>
+                        <button type="button" class="align-btn" data-value="right">右</button>
+                        <button type="button" class="align-btn" data-value="both">两端</button>
+                    </div>
+                    <input type="hidden" id="bodyAlign" value="left">
+                </div>
+                <label class="check-row">
+                    <input type="checkbox" id="bodyIndent" checked>
+                    首行缩进 2 字符
+                </label>
+                </div>
+            </details>
+
+            <details class="format-section">
+                <summary>一级标题</summary>
+                <div class="section-inner">
+                <div class="field-row">
+                    <label for="h1Font">字体</label>
+                    <select id="h1Font">
+                        <option value="黑体" selected>黑体</option>
+                        <option value="宋体">宋体</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <label for="h1Size">字号</label>
+                    <select id="h1Size">
+                        <option value="16" selected>三号 (16磅)</option>
+                        <option value="14">四号 (14磅)</option>
+                        <option value="12">小四 (12磅)</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <span>对齐</span>
+                    <div class="align-group" id="h1AlignGroup" data-target="h1Align">
+                        <button type="button" class="align-btn active" data-value="left">左</button>
+                        <button type="button" class="align-btn" data-value="center">中</button>
+                        <button type="button" class="align-btn" data-value="right">右</button>
+                    </div>
+                    <input type="hidden" id="h1Align" value="left">
+                </div>
+                </div>
+            </details>
+
+            <details class="format-section">
+                <summary>二级标题</summary>
+                <div class="section-inner">
+                <div class="field-row">
+                    <label for="h2Font">字体</label>
+                    <select id="h2Font">
+                        <option value="黑体" selected>黑体</option>
+                        <option value="宋体">宋体</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <label for="h2Size">字号</label>
+                    <select id="h2Size">
+                        <option value="14" selected>四号 (14磅)</option>
+                        <option value="12">小四 (12磅)</option>
+                        <option value="16">三号 (16磅)</option>
+                    </select>
+                </div>
+                </div>
+            </details>
+
+            <details class="format-section">
+                <summary>三级标题</summary>
+                <div class="section-inner">
+                <div class="field-row">
+                    <label for="h3Font">字体</label>
+                    <select id="h3Font">
+                        <option value="黑体">黑体</option>
+                        <option value="宋体" selected>宋体</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <label for="h3Size">字号</label>
+                    <select id="h3Size">
+                        <option value="12" selected>小四 (12磅)</option>
+                        <option value="14">四号 (14磅)</option>
+                    </select>
+                </div>
+                </div>
+            </details>
+
+            <details class="format-section">
+                <summary>四级标题</summary>
+                <div class="section-inner">
+                <div class="field-row">
+                    <label for="h4Font">字体</label>
+                    <select id="h4Font">
+                        <option value="宋体" selected>宋体</option>
+                        <option value="黑体">黑体</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <label for="h4Size">字号</label>
+                    <select id="h4Size">
+                        <option value="12" selected>小四 (12磅)</option>
+                        <option value="10.5">五号 (10.5磅)</option>
+                    </select>
+                </div>
+                </div>
+            </details>
+
+            <details class="format-section">
+                <summary>页面与其他</summary>
+                <div class="section-inner">
+                <div class="field-row">
+                    <label for="marginPreset">页边距</label>
+                    <select id="marginPreset">
+                        <option value="gbt" selected>国标 (上2.8 下2.5 左3 右2.5cm)</option>
+                        <option value="word">Word默认 (2.54/3.17cm)</option>
+                    </select>
+                </div>
+                <div class="field-row" style="border-radius:12px;">
+                    <label for="headingMode">标题识别</label>
+                    <select id="headingMode">
+                        <option value="style" selected>Word 标题样式/大纲级别</option>
+                        <option value="auto">自动（样式+短行）</option>
+                        <option value="short">短行视为一级标题</option>
+                        <option value="none">全部按正文</option>
+                    </select>
+                </div>
+                <label class="check-row">
+                    <input type="checkbox" id="parseMarkdown" checked>
+                    识别 Markdown 标题（#/##/###）并自动分行
+                </label>
+                <label class="check-row">
+                    <input type="checkbox" id="removeEmpty" checked>
+                    自动删除空行
+                </label>
+                </div>
+            </details>
+            </div>
+        </div>
+
+        <button class="btn-primary" id="startBtn" disabled>开始格式化</button>
+        <button type="button" class="btn-text" id="resetBtn">重新选择文件</button>
+
+        <div id="status"></div>
+
+        <p class="rules-hint">
+            支持 Markdown（#/##/###）自动分行 · 一级三号/二级四号/三级小四<br>
+            纯本地处理，文件不上传云端
+        </p>
+
+        <p class="tagline">docx-wasm + JSZip · 拖入 Netlify Drop 即可部署</p>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script type="module">
+        const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+        const PT_TO_HALF = 2;
+        const SHORT_TITLE_LEN = 30;
+        const MAX_HEADING_LEVEL = 4;
+
+        let selectedFile = null;
+        let readDocxFn = null;
+        let docStyleMap = null;
+
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const browseLink = document.getElementById('browseLink');
+        const fileNameEl = document.getElementById('fileName');
+        const startBtn = document.getElementById('startBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const statusEl = document.getElementById('status');
+
+        // 格式面板折叠
+        const formatPanel = document.getElementById('formatPanel');
+        const panelToggle = document.getElementById('panelToggle');
+        panelToggle.addEventListener('click', () => {
+            const open = formatPanel.classList.toggle('expanded');
+            panelToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            panelToggle.querySelector('.panel-toggle-summary').textContent = open
+                ? '一级16磅/二级14磅/三级12磅 · 点击收起'
+                : '一级16磅/二级14磅/三级12磅 · 点击展开';
+        });
+
+        // 对齐按钮组
+        document.querySelectorAll('.align-group').forEach((group) => {
+            const targetId = group.dataset.target;
+            const hidden = document.getElementById(targetId);
+            group.querySelectorAll('.align-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    group.querySelectorAll('.align-btn').forEach((b) => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    hidden.value = btn.dataset.value;
+                });
+            });
+        });
+
+        // 厘米转 Word twips（1英寸=2.54cm=1440twips）
+        function cmToTwips(cm) {
+            return Math.round((cm / 2.54) * 1440);
+        }
+
+        const MARGIN_PRESETS = {
+            gbt: { top: cmToTwips(2.8), bottom: cmToTwips(2.5), left: cmToTwips(3), right: cmToTwips(2.5) },
+            word: { top: cmToTwips(2.54), bottom: cmToTwips(2.54), left: cmToTwips(3.17), right: cmToTwips(3.17) },
+        };
+
+        function getFormatOptions() {
+            const lineVal = document.getElementById('bodyLineSpacing').value;
+            let bodyLine = { mode: 'multiple', value: 1.5 };
+            if (lineVal === '18pt') {
+                bodyLine = { mode: 'exact', value: 18 };
+            } else {
+                bodyLine = { mode: 'multiple', value: parseFloat(lineVal) };
+            }
+            return {
+                body: {
+                    fontEastAsia: document.getElementById('bodyFont').value,
+                    fontAscii: document.getElementById('bodyWestFont').value,
+                    sizePt: parseFloat(document.getElementById('bodySize').value),
+                    line: bodyLine,
+                    align: document.getElementById('bodyAlign').value,
+                    firstLineIndent: document.getElementById('bodyIndent').checked,
+                    bold: false,
+                },
+                h1: {
+                    fontEastAsia: document.getElementById('h1Font').value,
+                    fontAscii: document.getElementById('h1Font').value,
+                    sizePt: parseFloat(document.getElementById('h1Size').value),
+                    line: { mode: 'multiple', value: 1.5 },
+                    align: document.getElementById('h1Align').value,
+                    firstLineIndent: false,
+                    bold: true,
+                    spacingBefore: 120,
+                    spacingAfter: 120,
+                },
+                h2: {
+                    fontEastAsia: document.getElementById('h2Font').value,
+                    fontAscii: document.getElementById('h2Font').value,
+                    sizePt: parseFloat(document.getElementById('h2Size').value),
+                    line: { mode: 'multiple', value: 1.5 },
+                    align: 'left',
+                    firstLineIndent: false,
+                    bold: true,
+                },
+                h3: {
+                    fontEastAsia: document.getElementById('h3Font').value,
+                    fontAscii: document.getElementById('h3Font').value,
+                    sizePt: parseFloat(document.getElementById('h3Size').value),
+                    line: { mode: 'multiple', value: 1.5 },
+                    align: 'left',
+                    firstLineIndent: false,
+                    bold: true,
+                },
+                h4: {
+                    fontEastAsia: document.getElementById('h4Font').value,
+                    fontAscii: document.getElementById('h4Font').value,
+                    sizePt: parseFloat(document.getElementById('h4Size').value),
+                    line: { mode: 'multiple', value: 1.5 },
+                    align: 'left',
+                    firstLineIndent: false,
+                    bold: true,
+                },
+                margins: MARGIN_PRESETS[document.getElementById('marginPreset').value] || MARGIN_PRESETS.gbt,
+                headingMode: document.getElementById('headingMode').value,
+                parseMarkdown: document.getElementById('parseMarkdown').checked,
+                removeEmpty: document.getElementById('removeEmpty').checked,
+            };
+        }
+
+        function lineSpacingToOoxml(lineCfg, sizePt) {
+            if (lineCfg.mode === 'exact') {
+                return { line: String(lineCfg.value * 20), lineRule: 'exact' };
+            }
+            return { line: String(Math.round(lineCfg.value * 240)), lineRule: 'auto' };
+        }
+
+        function alignToJc(align) {
+            if (align === 'both') return 'both';
+            if (align === 'center') return 'center';
+            if (align === 'right') return 'right';
+            return 'left';
+        }
+
+        const STATUS_ICONS = {
+            error: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="9" stroke="currentColor" stroke-width="1.5"/><path d="M7 7l6 6M13 7l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+            success: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="9" stroke="currentColor" stroke-width="1.5"/><path d="M6 10l3 3 5-6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+            info: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="9" stroke="currentColor" stroke-width="1.5"/><path d="M10 9v5M10 6.5v.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+        };
+
+        async function loadDocxWasm() {
+            showStatus('正在加载引擎...', 'info');
+            try {
+                const mod = await import('https://esm.sh/docx-wasm@0.4.21-rc0');
+                const initWasm = mod.default || mod.init;
+                if (typeof initWasm === 'function') {
+                    await initWasm();
+                }
+                readDocxFn = mod.readDocx;
+                showStatus('引擎就绪，请上传 DOCX 文件', 'info');
+            } catch (e) {
+                console.warn('docx-wasm 加载失败，将仅用 XML 规则', e);
+                readDocxFn = null;
+                showStatus('备用模式已启用，可直接上传并格式化', 'info');
+            }
+        }
+
+        function showStatus(msg, type) {
+            if (!msg) {
+                statusEl.className = '';
+                statusEl.innerHTML = '';
+                return;
+            }
+            const icon = STATUS_ICONS[type] || STATUS_ICONS.info;
+            statusEl.innerHTML = '<span class="status-icon">' + icon + '</span><span>' + msg + '</span>';
+            statusEl.className = 'show ' + (type || 'info');
+        }
+
+        function setFile(file) {
+            if (!file || !file.name.toLowerCase().endsWith('.docx')) {
+                showStatus('处理失败，请检查文件格式', 'error');
+                return;
+            }
+            selectedFile = file;
+            fileNameEl.textContent = file.name + ' (' + formatSize(file.size) + ')';
+            startBtn.disabled = false;
+            showStatus('文件已就绪，点击下方按钮开始', 'success');
+        }
+
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+        }
+
+        dropZone.addEventListener('click', (e) => {
+            if (e.target === browseLink || e.target.closest('#browseLink')) return;
+            fileInput.click();
+        });
+        browseLink.addEventListener('click', (e) => {
+            e.stopPropagation();
+            fileInput.click();
+        });
+        fileInput.addEventListener('change', (e) => setFile(e.target.files[0]));
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            setFile(e.dataTransfer.files[0]);
+        });
+
+        resetBtn.addEventListener('click', () => {
+            selectedFile = null;
+            fileInput.value = '';
+            fileNameEl.textContent = '';
+            startBtn.disabled = true;
+            showStatus('', 'info');
+        });
+
+        startBtn.addEventListener('click', async () => {
+            if (!selectedFile) return;
+            startBtn.disabled = true;
+            showStatus('正在格式化，请稍候...', 'info');
+            try {
+                const buf = await selectedFile.arrayBuffer();
+                const options = getFormatOptions();
+                const zip = await JSZip.loadAsync(buf);
+                const stylesEntry = zip.file('word/styles.xml');
+                docStyleMap = stylesEntry
+                    ? parseStyleMapFromXml(await stylesEntry.async('string'))
+                    : Object.create(null);
+                const headingMeta = await analyzeWithDocxWasm(new Uint8Array(buf), options);
+                const outBlob = await formatDocx(buf, options, headingMeta, docStyleMap);
+                downloadBlob(outBlob, '格式化_' + selectedFile.name.replace(/\.docx$/i, '') + '.docx');
+                showStatus('格式处理完成，文件已开始下载', 'success');
+            } catch (err) {
+                console.error(err);
+                const detail = err && err.message ? err.message : String(err);
+                showStatus('处理失败：' + detail, 'error');
+            } finally {
+                startBtn.disabled = !selectedFile;
+            }
+        });
+
+        function downloadBlob(blob, name) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = name;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        async function analyzeWithDocxWasm(bytes, options) {
+            if (!readDocxFn) return null;
+            try {
+                const json = readDocxFn(bytes);
+                if (!json || !json.document || !json.document.children) return null;
+                const meta = [];
+                walkDocChildren(json.document.children, meta, options);
+                return meta;
+            } catch (e) {
+                console.warn('docx-wasm 解析跳过', e);
+                return null;
+            }
+        }
+
+        function clampHeadingLevel(n) {
+            if (!n || n < 1) return 0;
+            return Math.min(n, MAX_HEADING_LEVEL);
+        }
+
+        // 从 styles.xml 解析：样式 ID -> 标题级别
+        function parseStyleMapFromXml(stylesXml) {
+            const map = Object.create(null);
+            if (!stylesXml) return map;
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(stylesXml, 'application/xml');
+            const styles = doc.getElementsByTagNameNS(W_NS, 'style');
+            for (let i = 0; i < styles.length; i++) {
+                const st = styles[i];
+                const styleId = st.getAttribute('w:styleId') || st.getAttributeNS(W_NS, 'styleId');
+                if (!styleId) continue;
+                const nameEl = st.getElementsByTagNameNS(W_NS, 'name')[0];
+                const styleName = nameEl
+                    ? nameEl.getAttribute('w:val') || nameEl.getAttributeNS(W_NS, 'val') || ''
+                    : '';
+                const lvl = headingLevelFromStyleName(styleName);
+                if (lvl > 0) map[styleId] = lvl;
+            }
+            return map;
+        }
+
+        function headingLevelFromStyleName(name) {
+            const n = (name || '').trim();
+            if (!n) return 0;
+            let m = n.match(/(?:标题|heading)\s*(\d+)/i);
+            if (m) return clampHeadingLevel(parseInt(m[1], 10));
+            m = n.match(/^Heading(\d+)$/i);
+            if (m) return clampHeadingLevel(parseInt(m[1], 10));
+            if (/^标题$/i.test(n) || /^Title$/i.test(n)) return 1;
+            return 0;
+        }
+
+        // 从段落样式 ID 推断级别（Word/WPS 常用 1=标题1 …）
+        function levelFromStyleId(styleId, styleMap) {
+            const sid = (styleId || '').trim();
+            if (!sid) return 0;
+            if (styleMap && styleMap[sid]) return styleMap[sid];
+            let m = sid.match(/(?:标题|heading)\s*(\d+)/i);
+            if (m) return clampHeadingLevel(parseInt(m[1], 10));
+            m = sid.match(/^Heading(\d+)$/i);
+            if (m) return clampHeadingLevel(parseInt(m[1], 10));
+            if (/^[1-4]$/.test(sid)) return parseInt(sid, 10);
+            if (/^标题$/i.test(sid)) return 1;
+            return 0;
+        }
+
+        // 清理 Markdown 标记（去掉 #、** 等，保留文字）
+        function cleanMarkdownInline(text) {
+            if (text == null) return '';
+            let s = String(text).trim();
+            s = s.replace(/^(?:---\s*)?#{1,6}\s*/, '');
+            s = s.replace(/\*\*([^*]+)\*\*/g, '$1');
+            s = s.replace(/\*([^*]+)\*/g, '$1');
+            s = s.replace(/__(.+?)__/g, '$1');
+            return s.trim();
+        }
+
+        function isLoneMarkdownHash(text) {
+            const t = text.trim();
+            return /^(?:---\s*)?#{1,6}\s*$/.test(t);
+        }
+
+        // 从编号文本推断标题层级
+        function levelFromTextPattern(text) {
+            const t = cleanMarkdownInline(text);
+            if (!t) return 0;
+            // 一、二、三、四、 / 第一章 -> 一级
+            if (/^第[一二三四五六七八九十百千万零〇\d]+章/.test(t)) return 1;
+            if (/^[一二三四五六七八九十百千万零〇]+、/.test(t)) return 1;
+            if (/^\d+\.\d+\.\d+\.\d+(?:[.\s、:：]|$)/.test(t)) return 4;
+            if (/^\d+\.\d+\.\d+(?:[.\s、:：]|$)/.test(t)) return 3;
+            if (/^\d+\.\d+(?:[.\s、:：]|$)/.test(t)) return 2;
+            return 0;
+        }
+
+        // 「一、」「四、」等章节下的 1. 2. 3. 为正文条目（非标题）
+        function isSectionListItem(text) {
+            const t = cleanMarkdownInline(text);
+            if (!t || /^\d+\.\d/.test(t)) return false;
+            return /^\d+\.\s+\S/.test(t);
+        }
+
+        // 同一段落内并列的 1. 2. 3. 拆成多段
+        function splitSectionListParagraph(text) {
+            const t = cleanMarkdownInline(text);
+            if (!isSectionListItem(t)) return null;
+            const parts = t.split(/(?<=\S)\s+(?=\d+\.\s+\S)/);
+            if (parts.length <= 1) return null;
+            return parts.map((p) => p.trim()).filter(Boolean);
+        }
+
+        function getBodySubItemCfg(options) {
+            return {
+                ...options.body,
+                firstLineIndent: false,
+                leftIndentChars: 200,
+            };
+        }
+
+        // 返回 0=正文，1-4=标题层级
+        function getHeadingLevel(text, styleId, outlineLvl, options, styleMap) {
+            if (options.headingMode === 'none') return 0;
+            const t = cleanMarkdownInline(text);
+            if (!t) return 0;
+
+            if (outlineLvl != null && outlineLvl >= 0) {
+                return clampHeadingLevel(outlineLvl + 1);
+            }
+
+            const fromMap = styleMap && styleId ? styleMap[styleId] : 0;
+            const fromStyle = fromMap || levelFromStyleId(styleId, styleMap);
+            const fromText = levelFromTextPattern(text);
+
+            if (options.headingMode === 'short') {
+                if (fromStyle || fromText) return fromStyle || fromText;
+                return t.length < SHORT_TITLE_LEN && !/\n/.test(t) ? 1 : 0;
+            }
+
+            if (options.headingMode === 'style') {
+                return fromStyle || fromText || 0;
+            }
+
+            return fromStyle || fromText || 0;
+        }
+
+        function walkDocChildren(children, meta, options) {
+            if (!children) return;
+            for (const child of children) {
+                if (child.type === 'paragraph') {
+                    const text = child.data ? paragraphText(child) : '';
+                    const prop = child.data ? (child.data.property || {}) : {};
+                    const headingLevel = getHeadingLevel(
+                        text,
+                        prop.style,
+                        prop.outlineLvl,
+                        options,
+                        docStyleMap
+                    );
+                    meta.push({ isEmpty: text.trim() === '', headingLevel });
+                } else if (child.type === 'table' && child.data && child.data.rows) {
+                    for (const row of child.data.rows) {
+                        if (row.type !== 'tableRow') continue;
+                        for (const cell of row.data.cells || []) {
+                            if (cell.type === 'tableCell') {
+                                walkDocChildren(cell.data.children, meta, options);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function paragraphText(p) {
+            let s = '';
+            const walk = (children) => {
+                if (!children) return;
+                for (const c of children) {
+                    if (c.type === 'run' && c.data && c.data.children) {
+                        for (const t of c.data.children) {
+                            if (t.type === 'text' && t.data) s += t.data;
+                        }
+                    } else if (c.type === 'insert' && c.data && c.data.children) {
+                        walk(c.data.children);
+                    } else if (c.type === 'hyperlink' && c.data && c.data.children) {
+                        walk(c.data.children);
+                    }
+                }
+            };
+            if (p.data && p.data.children) walk(p.data.children);
+            return s;
+        }
+
+        function assertValidDocx(buffer) {
+            if (typeof JSZip === 'undefined') {
+                throw new Error('JSZip 未加载，请检查网络后刷新页面');
+            }
+            const sig = new Uint8Array(buffer, 0, 4);
+            if (sig[0] !== 0x50 || sig[1] !== 0x4b) {
+                throw new Error('不是有效的 docx 文件（需为标准 Word 文档）');
+            }
+        }
+
+        async function formatDocx(arrayBuffer, options, headingMeta, styleMap) {
+            assertValidDocx(arrayBuffer);
+            const zip = await JSZip.loadAsync(arrayBuffer);
+            docStyleMap = styleMap || Object.create(null);
+            let metaIndex = 0;
+
+            const xmlPaths = Object.keys(zip.files).filter((p) =>
+                /^word\/(document|header\d+|footer\d+)\.xml$/i.test(p) && !zip.files[p].dir
+            );
+
+            if (!xmlPaths.some((p) => /^word\/document\.xml$/i.test(p))) {
+                throw new Error('文档结构异常，请用 Word/WPS 另存为 docx 后重试');
+            }
+
+            for (const path of xmlPaths) {
+                let xml = await zip.file(path).async('string');
+                const isDocument = /^word\/document\.xml$/i.test(path);
+                const result = formatDocumentXml(
+                    xml,
+                    options,
+                    isDocument ? headingMeta : null,
+                    isDocument ? metaIndex : 0,
+                    isDocument
+                );
+                xml = result.xml;
+                if (isDocument) metaIndex = result.metaIndex;
+                zip.file(path, xml);
+            }
+
+            return zip.generateAsync({
+                type: 'blob',
+                mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                compression: 'DEFLATE',
+            });
+        }
+
+        function formatDocumentXml(xmlString, options, headingMeta, metaIndexStart, applyMargins) {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(xmlString, 'application/xml');
+            const parseErr = doc.querySelector('parsererror');
+            if (parseErr) throw new Error('XML 解析失败');
+
+            const bodies = doc.getElementsByTagNameNS(W_NS, 'body');
+            let metaIndex = metaIndexStart;
+
+            for (let b = 0; b < bodies.length; b++) {
+                if (applyMargins) applyPageMargins(bodies[b], options.margins);
+                metaIndex = processBlockChildren(bodies[b], options, headingMeta, metaIndex);
+            }
+
+            let out = new XMLSerializer().serializeToString(doc);
+            if (!out.startsWith('<?xml')) {
+                out = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + out;
+            }
+            return { xml: out, metaIndex };
+        }
+
+        // 解析段落内嵌的 Markdown 标题（#/##/###/####）
+        function parseMarkdownSegments(text) {
+            if (!/(?:^|\s)(?:---\s*)?#{1,4}\s/.test(text)) return null;
+            const parts = text.split(/(?=(?:---\s*)?#{1,4}\s+)/g);
+            const segments = [];
+            for (let part of parts) {
+                part = part.trim();
+                if (!part) continue;
+                const m = part.match(/^(?:---\s*)?(#{1,4})\s+([\s\S]*)/);
+                if (m) {
+                    let body = m[2].trim().replace(/\s*---\s*$/, '');
+                    if (!body) continue;
+                    segments.push({ level: Math.min(m[1].length, MAX_HEADING_LEVEL), text: body });
+                } else {
+                    const body = part.replace(/^---\s*/, '').trim();
+                    if (body) segments.push({ level: 0, text: body });
+                }
+            }
+            if (!segments.some((s) => s.level > 0)) return null;
+            return segments;
+        }
+
+        // 标题行后常紧跟正文（无换行），拆成「标题段 + 正文段」
+        function splitHeadingAndBody(content, level) {
+            content = content.trim();
+            if (!content) return [{ level, text: '' }];
+
+            if (level === 1 && /^《/.test(content)) {
+                const m = content.match(/^《[^》]+》[^#]{0,120}/);
+                if (m && content.length > m[0].length + 40) {
+                    const rest = content.slice(m[0].length).trim();
+                    if (rest.length > 30) {
+                        return [{ level: 1, text: m[0].trim() }, { level: 0, text: rest }];
+                    }
+                }
+                return [{ level: 1, text: content }];
+            }
+
+            // 「四、标题 1. … 2. …」同段时拆成标题 + 正文条目
+            if (level === 1) {
+                const secList = content.match(
+                    /^([一二三四五六七八九十百千万零〇]+、[^\d\n]{1,48}?)\s+(\d+\.\s+[\s\S]+)$/
+                );
+                if (secList) {
+                    const head = cleanMarkdownInline(secList[1]);
+                    const listText = secList[2];
+                    const listParts = splitSectionListParagraph(listText) || [cleanMarkdownInline(listText)];
+                    const out = [{ level: 1, text: head }];
+                    for (const lp of listParts) {
+                        out.push({ level: 0, text: lp, subItem: true });
+                    }
+                    return out;
+                }
+            }
+
+            const rules = [
+                /^((?:（[一二三四五六七八九十百千万零〇\d]+）|[一二三四五六七八九十百千万零〇\d]+、|第[一二三四五六七八九十百千万零〇\d]+章)[^#\n]{0,40}?)\s+([\s\S]{18,})$/,
+                /^(.{2,48}?[：:])\s*([\s\S]{15,})$/,
+                /^(.{4,55}[。！？])\s*([\s\S]{20,})$/,
+            ];
+            for (const re of rules) {
+                const m = content.match(re);
+                if (m && m[2].trim().length >= 15) {
+                    return [
+                        { level, text: cleanMarkdownInline(m[1]) },
+                        { level: 0, text: cleanMarkdownInline(m[2]) },
+                    ];
+                }
+            }
+            return [{ level, text: cleanMarkdownInline(content) }];
+        }
+
+        function buildSegmentsFromMarkdown(text) {
+            const raw = parseMarkdownSegments(text);
+            if (!raw) return null;
+            const out = [];
+            for (const seg of raw) {
+                if (seg.level > 0) {
+                    out.push(...splitHeadingAndBody(seg.text, seg.level));
+                } else if (seg.text.trim()) {
+                    out.push({ level: 0, text: seg.text.trim() });
+                }
+            }
+            const cleaned = [];
+            for (const seg of out) {
+                const t = cleanMarkdownInline(seg.text);
+                if (!t || isLoneMarkdownHash(seg.text)) continue;
+                cleaned.push({ level: seg.level, text: t });
+            }
+            return cleaned.length ? cleaned : null;
+        }
+
+        function setParagraphPlainText(p, text) {
+            const doc = p.ownerDocument;
+            const remove = [];
+            for (let i = 0; i < p.childNodes.length; i++) {
+                const n = p.childNodes[i];
+                if (n.nodeType === 1 && n.localName !== 'pPr') remove.push(n);
+            }
+            remove.forEach((n) => p.removeChild(n));
+            if (!text || !String(text).trim()) return;
+            const r = doc.createElementNS(W_NS, 'r');
+            const t = doc.createElementNS(W_NS, 't');
+            t.setAttribute('xml:space', 'preserve');
+            t.textContent = text;
+            r.appendChild(t);
+            const pPr = p.getElementsByTagNameNS(W_NS, 'pPr')[0];
+            if (pPr) p.insertBefore(r, pPr.nextSibling);
+            else p.appendChild(r);
+        }
+
+        function resolveParagraphLevel(text, styleId, outlineLvl, options, styleMap, ctx) {
+            let level = getHeadingLevel(text, styleId, outlineLvl, options, styleMap);
+            const cleaned = cleanMarkdownInline(text);
+            if (level === 0) {
+                const fromPattern = levelFromTextPattern(cleaned);
+                if (fromPattern > 0) level = fromPattern;
+            }
+            return level;
+        }
+
+        function updateSectionContext(ctx, level, cleanedText) {
+            if (/^[一二三四五六七八九十百千万零〇]+、/.test(cleanedText)) {
+                ctx.lastSectionLevel = 1;
+            } else if (level > 0) {
+                ctx.lastSectionLevel = level;
+            }
+        }
+
+        function replaceWithFormattedParagraphs(parent, oldP, segments, options) {
+            const doc = oldP.ownerDocument;
+            const nodes = [];
+            for (const seg of segments) {
+                const t = cleanMarkdownInline(seg.text);
+                if (!t || isLoneMarkdownHash(seg.text)) continue;
+                const p = doc.createElementNS(W_NS, 'p');
+                const r = doc.createElementNS(W_NS, 'r');
+                const wt = doc.createElementNS(W_NS, 't');
+                wt.setAttribute('xml:space', 'preserve');
+                wt.textContent = t;
+                r.appendChild(wt);
+                p.appendChild(r);
+                const cfg = seg.subItem ? getBodySubItemCfg(options) : null;
+                applyParagraphFormat(p, seg.level, options, cfg);
+                nodes.push(p);
+            }
+            if (!nodes.length) return;
+            parent.insertBefore(nodes[0], oldP);
+            for (let i = 1; i < nodes.length; i++) {
+                parent.insertBefore(nodes[i], nodes[i - 1].nextSibling);
+            }
+            parent.removeChild(oldP);
+        }
+
+        function processBlockChildren(parent, options, headingMeta, metaIndex, ctx) {
+            if (!ctx) ctx = { lastSectionLevel: 0 };
+            const toRemove = [];
+            for (let i = 0; i < parent.childNodes.length; i++) {
+                const node = parent.childNodes[i];
+                if (node.nodeType !== 1) continue;
+                const local = node.localName;
+                if (local === 'p') {
+                    const text = getParagraphText(node);
+                    const meta = headingMeta && headingMeta[metaIndex];
+
+                    if (options.parseMarkdown && isLoneMarkdownHash(text)) {
+                        toRemove.push(node);
+                        if (headingMeta) metaIndex++;
+                        continue;
+                    }
+
+                    const isEmpty = cleanMarkdownInline(text) === '';
+                    if (options.removeEmpty && (isEmpty || (meta && meta.isEmpty))) {
+                        toRemove.push(node);
+                        if (headingMeta) metaIndex++;
+                        continue;
+                    }
+
+                    const cleanedEarly = cleanMarkdownInline(text);
+                    const listParts = splitSectionListParagraph(cleanedEarly);
+                    if (listParts && listParts.length > 1) {
+                        const segments = listParts.map((t) => ({
+                            level: 0,
+                            text: t,
+                            subItem: ctx.lastSectionLevel >= 1,
+                        }));
+                        replaceWithFormattedParagraphs(parent, node, segments, options);
+                        if (headingMeta) metaIndex++;
+                        continue;
+                    }
+
+                    if (options.parseMarkdown) {
+                        const mdSegments = buildSegmentsFromMarkdown(text);
+                        if (mdSegments && mdSegments.length > 1) {
+                            replaceWithFormattedParagraphs(parent, node, mdSegments, options);
+                            for (const seg of mdSegments) {
+                                updateSectionContext(ctx, seg.level, seg.text);
+                            }
+                            if (headingMeta) metaIndex++;
+                            continue;
+                        }
+                        if (mdSegments && mdSegments.length === 1) {
+                            setParagraphPlainText(node, mdSegments[0].text);
+                            const mdCfg = mdSegments[0].subItem ? getBodySubItemCfg(options) : null;
+                            applyParagraphFormat(node, mdSegments[0].level, options, mdCfg);
+                            updateSectionContext(ctx, mdSegments[0].level, mdSegments[0].text);
+                            if (headingMeta) metaIndex++;
+                            continue;
+                        }
+                    }
+
+                    let styleId = '';
+                    let outlineLvl = null;
+                    const pPr = node.getElementsByTagNameNS(W_NS, 'pPr')[0];
+                    if (pPr) {
+                        const ol = pPr.getElementsByTagNameNS(W_NS, 'outlineLvl')[0];
+                        if (ol) {
+                            const v = ol.getAttribute('w:val') || ol.getAttributeNS(W_NS, 'val');
+                            if (v != null) outlineLvl = parseInt(v, 10);
+                        }
+                        const ps = pPr.getElementsByTagNameNS(W_NS, 'pStyle')[0];
+                        if (ps) styleId = ps.getAttribute('w:val') || ps.getAttributeNS(W_NS, 'val') || '';
+                    }
+
+                    let level = meta
+                        ? meta.headingLevel
+                        : resolveParagraphLevel(text, styleId, outlineLvl, options, docStyleMap, ctx);
+
+                    const cleaned = cleanMarkdownInline(text);
+                    if (isSectionListItem(cleaned) && ctx.lastSectionLevel >= 1) {
+                        level = 0;
+                    }
+                    const subCfg =
+                        isSectionListItem(cleaned) && ctx.lastSectionLevel >= 1
+                            ? getBodySubItemCfg(options)
+                            : null;
+                    setParagraphPlainText(node, cleaned);
+                    applyParagraphFormat(node, level, options, subCfg);
+                    updateSectionContext(ctx, level, cleaned);
+                    if (headingMeta) metaIndex++;
+                } else if (local === 'tbl') {
+                    metaIndex = processTable(node, options, headingMeta, metaIndex, ctx);
+                } else if (local === 'sdt') {
+                    const content = node.getElementsByTagNameNS(W_NS, 'sdtContent')[0];
+                    if (content) metaIndex = processBlockChildren(content, options, headingMeta, metaIndex, ctx);
+                }
+            }
+            toRemove.forEach((n) => parent.removeChild(n));
+            return metaIndex;
+        }
+
+        function processTable(tbl, options, headingMeta, metaIndex, ctx) {
+            const rows = tbl.getElementsByTagNameNS(W_NS, 'tr');
+            for (let r = 0; r < rows.length; r++) {
+                const cells = rows[r].getElementsByTagNameNS(W_NS, 'tc');
+                for (let c = 0; c < cells.length; c++) {
+                    metaIndex = processBlockChildren(cells[c], options, headingMeta, metaIndex, ctx);
+                }
+            }
+            return metaIndex;
+        }
+
+        function getParagraphText(p) {
+            const texts = p.getElementsByTagNameNS(W_NS, 't');
+            let s = '';
+            for (let i = 0; i < texts.length; i++) s += texts[i].textContent || '';
+            return s;
+        }
+
+        function detectHeadingLevelFromXml(p, text, options, styleMap, ctx) {
+            const pPr = p.getElementsByTagNameNS(W_NS, 'pPr')[0];
+            let styleId = '';
+            let outlineLvl = null;
+            if (pPr) {
+                const ol = pPr.getElementsByTagNameNS(W_NS, 'outlineLvl')[0];
+                if (ol) {
+                    const v = ol.getAttribute('w:val') || ol.getAttributeNS(W_NS, 'val');
+                    if (v != null) outlineLvl = parseInt(v, 10);
+                }
+                const ps = pPr.getElementsByTagNameNS(W_NS, 'pStyle')[0];
+                if (ps) styleId = ps.getAttribute('w:val') || ps.getAttributeNS(W_NS, 'val') || '';
+            }
+            return resolveParagraphLevel(text, styleId, outlineLvl, options, styleMap, ctx);
+        }
+
+        function getParagraphCfg(level, options) {
+            if (level === 1) return options.h1;
+            if (level === 2) return options.h2;
+            if (level === 3) return options.h3;
+            if (level === 4) return options.h4;
+            return options.body;
+        }
+
+        function applyPageMargins(body, margins) {
+            let sectPr = null;
+            for (let i = body.childNodes.length - 1; i >= 0; i--) {
+                const n = body.childNodes[i];
+                if (n.nodeType === 1 && n.localName === 'sectPr') {
+                    sectPr = n;
+                    break;
+                }
+            }
+            if (!sectPr) {
+                sectPr = docCreateElement(body, 'sectPr');
+                body.appendChild(sectPr);
+            }
+            removeChildren(sectPr, ['pgMar']);
+            setOrReplaceChild(sectPr, 'pgMar', {
+                top: String(margins.top),
+                right: String(margins.right),
+                bottom: String(margins.bottom),
+                left: String(margins.left),
+                header: '851',
+                footer: '992',
+                gutter: '0',
+            });
+        }
+
+        function applyParagraphFormat(p, headingLevel, options, cfgOverride) {
+            const cfg = cfgOverride || getParagraphCfg(headingLevel, options);
+            const halfPt = String(Math.round(cfg.sizePt * PT_TO_HALF));
+            const spacing = lineSpacingToOoxml(cfg.line, cfg.sizePt);
+            const jc = alignToJc(cfg.align);
+
+            let pPr = p.getElementsByTagNameNS(W_NS, 'pPr')[0];
+            if (!pPr) {
+                pPr = docCreateElement(p, 'pPr');
+                p.insertBefore(pPr, p.firstChild);
+            }
+
+            removeChildren(pPr, ['spacing', 'jc', 'ind', 'tabs']);
+            setOrReplaceChild(pPr, 'jc', { val: jc });
+
+            const spacingAttrs = {
+                before: cfg.spacingBefore != null ? String(cfg.spacingBefore) : '0',
+                after: cfg.spacingAfter != null ? String(cfg.spacingAfter) : '0',
+                line: spacing.line,
+                lineRule: spacing.lineRule,
+            };
+            setOrReplaceChild(pPr, 'spacing', spacingAttrs);
+
+            if (cfg.leftIndentChars) {
+                setOrReplaceChild(pPr, 'ind', { leftChars: String(cfg.leftIndentChars) });
+            } else if (cfg.firstLineIndent) {
+                setOrReplaceChild(pPr, 'ind', { firstLineChars: '200' });
+            }
+
+            const runs = p.getElementsByTagNameNS(W_NS, 'r');
+            for (let i = 0; i < runs.length; i++) {
+                applyRunFormat(runs[i], cfg, halfPt);
+            }
+        }
+
+        function applyRunFormat(r, cfg, halfPt) {
+            let rPr = r.getElementsByTagNameNS(W_NS, 'rPr')[0];
+            if (!rPr) {
+                rPr = docCreateElement(r, 'rPr');
+                const first = r.firstChild;
+                if (first) r.insertBefore(rPr, first);
+                else r.appendChild(rPr);
+            }
+            removeChildren(rPr, ['rFonts', 'sz', 'szCs', 'b', 'i', 'color', 'highlight', 'spacing', 'w']);
+
+            setOrReplaceChild(rPr, 'rFonts', {
+                ascii: cfg.fontAscii,
+                hAnsi: cfg.fontAscii,
+                eastAsia: cfg.fontEastAsia,
+                cs: cfg.fontEastAsia,
+            });
+            setOrReplaceChild(rPr, 'sz', { val: halfPt });
+            setOrReplaceChild(rPr, 'szCs', { val: halfPt });
+            if (cfg.bold) {
+                setOrReplaceChild(rPr, 'b', {});
+            } else {
+                removeChildren(rPr, ['b']);
+            }
+        }
+
+        function docCreateElement(parent, localName) {
+            return parent.ownerDocument.createElementNS(W_NS, localName);
+        }
+
+        function removeChildren(parent, localNames) {
+            const set = new Set(localNames);
+            const remove = [];
+            for (let i = 0; i < parent.childNodes.length; i++) {
+                const n = parent.childNodes[i];
+                if (n.nodeType === 1 && set.has(n.localName)) remove.push(n);
+            }
+            remove.forEach((n) => parent.removeChild(n));
+        }
+
+        function setOrReplaceChild(parent, localName, attrs) {
+            removeChildren(parent, [localName]);
+            if (!attrs) return;
+            const el = docCreateElement(parent, localName);
+            for (const [k, v] of Object.entries(attrs)) {
+                if (v == null) continue;
+                // 使用 w: 前缀写入，避免 XMLSerializer 序列化后 Word 无法识别
+                el.setAttribute('w:' + k, String(v));
+            }
+            parent.appendChild(el);
+        }
+
+        loadDocxWasm();
+    </script>
+</body>
+</html>
